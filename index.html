@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="癌醫新增">
+<meta name="theme-color" content="#1f5f9f">
+<title>癌醫叫號・新增追蹤</title>
+<style>
+ *{box-sizing:border-box}
+ body{margin:0;font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;background:#f3f6fa;color:#16212c}
+ header{background:#1f5f9f;color:#fff;padding:14px 16px;font-size:19px;font-weight:700}
+ main{padding:14px;max-width:520px;margin:0 auto}
+ .card{background:#fff;border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+ h2{font-size:17px;margin:0 0 12px;color:#1f5f9f}
+ label{display:block;font-size:14px;color:#5b6876;margin-bottom:4px}
+ select,input{width:100%;font-size:18px;padding:11px 12px;border:1px solid #b8c4d0;border-radius:10px;background:#fff;color:#16212c}
+ .f{margin-bottom:12px}
+ .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+ button{font-size:17px;padding:12px 16px;border:0;border-radius:12px;background:#1f5f9f;color:#fff;width:100%;font-weight:700}
+ button:disabled{opacity:.5}
+ button.sm{width:auto;font-size:14px;padding:7px 12px;font-weight:500}
+ button.red{background:#c0392b} button.gray{background:#8a96a3}
+ .msg{margin-top:12px;padding:10px 12px;border-radius:10px;font-size:15px;display:none}
+ .msg.ok{display:block;background:#e3f6e8;color:#1e6b3a}
+ .msg.err{display:block;background:#fdecea;color:#a3271b}
+ .msg.wait{display:block;background:#eef3f8;color:#36506b}
+ .row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #e3e8ee}
+ .row:last-child{border-bottom:0}
+ .row b{font-size:16px}
+ .row small{display:block;color:#5b6876;font-size:13px}
+ .done{opacity:.55}
+ .muted{color:#6b7785;font-size:13px}
+ textarea{width:100%;font-size:15px;padding:10px;border:1px solid #b8c4d0;border-radius:10px;min-height:70px}
+</style></head><body>
+<header>癌醫叫號・新增追蹤</header>
+<main>
+ <div class="card" id="setup" style="display:none">
+  <h2>第一次使用</h2>
+  <p>請在電腦的追蹤程式按「傳送測試通知」，手機會收到「手機新增網頁」通知，點那則通知打開本頁即可。</p>
+  <p class="muted">或把電腦黑色視窗中「手機新增網頁：」後面的整串網址貼在這裡：</p>
+  <textarea id="paste" placeholder="https://…#c=cmd-…"></textarea>
+  <div style="margin-top:10px"><button onclick="savePaste()">儲存</button></div>
+ </div>
+
+ <div id="app" style="display:none">
+  <div class="card">
+   <h2>新增追蹤</h2>
+   <div class="f"><label for="ampm">時段</label>
+    <select id="ampm"><option value="1">上午</option><option value="2">下午</option><option value="3">夜間</option></select></div>
+   <div class="f"><label for="dept">科部</label><select id="dept"></select></div>
+   <div class="two f">
+    <div><label for="room">診間</label><input id="room" type="number" inputmode="numeric" min="1" placeholder="例 2"></div>
+    <div><label for="number">號碼</label><input id="number" type="number" inputmode="numeric" min="1" placeholder="例 58"></div>
+   </div>
+   <button id="addBtn" onclick="addTask()">加入追蹤</button>
+   <div id="addMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
+   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+    <h2 style="margin:0">今日追蹤清單</h2>
+    <button class="sm gray" id="listBtn" onclick="loadList()">重新整理</button>
+   </div>
+   <div id="list" class="muted">按「重新整理」向電腦取得清單</div>
+   <div id="listMsg" class="msg"></div>
+  </div>
+  <p class="muted">電腦上的追蹤程式要開著，這裡的操作才會生效。本頁不儲存病人資料。</p>
+ </div>
+</main>
+<script>
+{
+const NTFY = 'https://ntfy.sh';
+const DEPTS = [["ME03","胸腔科"],["ME04","消化科"],["ME12","家醫暨緩和醫療科"],["ME10","感染科"],["ME07","身心科"],["ME02","心臟科"],["ME08","內分泌科"],["ME06","神經科"],["ME09","免疫科"],["ME05","腎臟科"],["ME11","復健科"],["ME15","一般內科"],["SR03","牙科"],["SR02","眼科"],["SR07","皮膚科"],["SR04","整形外科"],["SR05","神經外科"],["SR08","心臟血管外科"],["ONCR","腫瘤內科部"],["SU04","胸腔外科"],["SU06","肝膽胰腫瘤外科"],["SU07","大腸直腸外科"],["SU02","耳鼻喉科"],["SU08","泌尿科"],["SU01","一般外科"],["SU05","上消化道腫瘤外科"],["SU09","骨科"],["HEMA","血液腫瘤部"],["RT","放射腫瘤部"],["KBRC","乳房醫學中心"],["SR06","婦科"],["ANE","麻醉部"],["NUTR","營養組"],["CPC","臨床心理組"],["NM","核子醫學部"],["RAD","影像醫學部"],["ACP","預立醫療照護諮商"]];
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let cmd = '';
+
+function readHash(h){ const m = /[#&]c=(cmd-[0-9a-f]{20})/.exec(h || ''); return m ? m[1] : ''; }
+function store(k, v){ try{ localStorage.setItem(k, v); }catch(e){} }
+function load(k){ try{ return localStorage.getItem(k) || ''; }catch(e){ return ''; } }
+
+function init(){
+  cmd = readHash(location.hash) || load('cmd');
+  if (readHash(location.hash)) store('cmd', cmd);
+  $('setup').style.display = cmd ? 'none' : 'block';
+  $('app').style.display = cmd ? 'block' : 'none';
+  $('dept').innerHTML = '<option value="">--選擇科部--</option>' + DEPTS.map(([k,v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+  const last = load('dept'); if (last) $('dept').value = last;
+  const h = new Date().getHours(); $('ampm').value = h < 12 ? '1' : (h < 17 ? '2' : '3');
+}
+window.savePaste = function(){
+  const c = readHash($('paste').value.trim());
+  if (!c){ alert('網址格式不對，請確認有包含「#c=cmd-」那一段'); return; }
+  store('cmd', c); location.hash = 'c=' + c; init();
+};
+
+function show(el, cls, text){ const m = $(el); m.className = 'msg ' + cls; m.textContent = text; }
+
+async function send(obj){
+  const req = Math.random().toString(36).slice(2, 10);
+  obj.req = req;
+  const since = Math.floor(Date.now() / 1000) - 5;
+  const r = await fetch(`${NTFY}/${cmd}`, {method: 'POST', body: JSON.stringify(obj)});
+  if (!r.ok) throw new Error('送出失敗（' + r.status + '），請檢查手機網路');
+  for (let i = 0; i < 15; i++){
+    await new Promise(ok => setTimeout(ok, 2000));
+    let txt = '';
+    try { const p = await fetch(`${NTFY}/${cmd}-r/json?poll=1&since=${since}`); txt = await p.text(); } catch(e){ continue; }
+    for (const line of txt.split('\n')){
+      if (!line.trim()) continue;
+      let ev; try { ev = JSON.parse(line); } catch(e){ continue; }
+      if (ev.event !== 'message') continue;
+      let d; try { d = JSON.parse(ev.message); } catch(e){ continue; }
+      if (d && d.req === req) return d;
+    }
+  }
+  throw new Error('電腦沒有回應：請確認辦公室電腦的追蹤程式（黑色視窗）有開著');
+}
+
+window.addTask = async function(){
+  const o = {a: 'add', ampm: $('ampm').value, dept: $('dept').value, room: $('room').value.trim(), number: $('number').value.trim()};
+  if (!o.dept){ show('addMsg', 'err', '請選擇科部'); return; }
+  if (!/^\d+$/.test(o.room) || !/^\d+$/.test(o.number)){ show('addMsg', 'err', '診間和號碼請填數字'); return; }
+  store('dept', o.dept);
+  $('addBtn').disabled = true; show('addMsg', 'wait', '傳送中，等待電腦確認…');
+  try {
+    const d = await send(o);
+    show('addMsg', d.ok ? 'ok' : 'err', (d.ok ? '✅ ' : '❌ ') + d.msg);
+    if (d.ok){ $('number').value = ''; }
+    render(d.tasks);
+  } catch(e){ show('addMsg', 'err', '❌ ' + e.message); }
+  $('addBtn').disabled = false;
+};
+
+window.loadList = async function(){
+  $('listBtn').disabled = true; show('listMsg', 'wait', '向電腦取得清單中…');
+  try { const d = await send({a: 'list'}); $('listMsg').className = 'msg'; render(d.tasks); }
+  catch(e){ show('listMsg', 'err', '❌ ' + e.message); }
+  $('listBtn').disabled = false;
+};
+
+async function act(obj, okText){
+  show('listMsg', 'wait', '處理中…');
+  try { const d = await send(obj); show('listMsg', d.ok ? 'ok' : 'err', (d.ok ? '✅ ' : '❌ ') + (d.msg || okText)); render(d.tasks); }
+  catch(e){ show('listMsg', 'err', '❌ ' + e.message); }
+}
+window.del = function(id, label){ if (confirm('確定刪除「' + label + '」？')) act({a: 'del', id}, '已刪除'); };
+window.choose = function(id, sid){ if (sid) act({a: 'choose', id, sid}, '已選擇醫師'); };
+
+function render(tasks){
+  if (!tasks || !tasks.length){ $('list').innerHTML = '<div class="muted">今天還沒有追蹤的號碼</div>'; return; }
+  $('list').innerHTML = tasks.map(t => {
+    const label = `${t.dept} ${t.room}診 第${t.number}號`;
+    let doc = t.doctor ? '・' + esc(t.doctor) : '';
+    let pick = '';
+    if (t.candidates && t.candidates.length){
+      pick = `<select style="margin-top:6px;font-size:15px;padding:6px" onchange="choose('${esc(t.id)}',this.value)"><option value="">請選醫師</option>` +
+        t.candidates.map(c => `<option value="${esc(c.sid)}">${esc(c.doctor)}</option>`).join('') + '</select>';
+    }
+    return `<div class="row ${t.done ? 'done' : ''}"><div><b>${esc(label)}</b><small>${esc(t.ampm)}${doc}・${esc(t.msg)}</small>${pick}</div>
+      <button class="sm red" onclick="del('${esc(t.id)}','${esc(label)}')">刪除</button></div>`;
+  }).join('');
+}
+
+window.addEventListener('hashchange', init);
+init();
+}
+</script>
+</body></html>
